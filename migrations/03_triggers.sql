@@ -30,6 +30,8 @@ EXECUTE FUNCTION prevent_result_change();
 CREATE OR REPLACE FUNCTION audit_trigger_func()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
 AS $$
 DECLARE
     v_old  jsonb;
@@ -39,7 +41,9 @@ DECLARE
     v_row  jsonb;
 BEGIN
     BEGIN
-        v_user := NULLIF(current_setting('app.current_user_id', true), '')::bigint;
+        v_user := NULLIF(
+            current_setting('app.current_user_id', true), ''
+        )::bigint;
     EXCEPTION WHEN OTHERS THEN
         v_user := NULL;
     END;
@@ -58,7 +62,6 @@ BEGIN
         v_row := v_new;
     END IF;
 
-    -- Достаём id из jsonb — так нет ошибки "нет поля"
     v_id := COALESCE(
         v_row->>'result_id',
         v_row->>'referral_id',
@@ -75,8 +78,14 @@ BEGIN
         'unknown'
     );
 
-    INSERT INTO audit_log (table_name, record_id, action, old_values, new_values, changed_by, changed_at)
-    VALUES (TG_TABLE_NAME, v_id, TG_OP, v_old, v_new, v_user, now());
+    INSERT INTO audit_log (
+        table_name, record_id, action,
+        old_values, new_values, changed_by, changed_at
+    )
+    VALUES (
+        TG_TABLE_NAME, v_id, TG_OP,
+        v_old, v_new, v_user, now()
+    );
 
     IF TG_OP = 'DELETE' THEN
         RETURN OLD;
