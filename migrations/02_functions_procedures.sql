@@ -22,16 +22,29 @@ STABLE
 AS $$
 BEGIN
     RETURN QUERY
-    SELECT nr.min_value, nr.max_value, nr.critical_min, nr.critical_max
+    SELECT
+        nr.min_value,
+        nr.max_value,
+        nr.critical_min,
+        nr.critical_max
     FROM norm_ranges nr
     WHERE nr.indicator_id = p_indicator_id
       AND (nr.gender = p_gender OR nr.gender IS NULL)
       AND (nr.age_from IS NULL OR nr.age_from <= p_age)
       AND (nr.age_to IS NULL OR nr.age_to >= p_age)
     ORDER BY
-        CASE WHEN nr.gender IS NOT NULL THEN 0 ELSE 1 END,
-        CASE WHEN nr.age_from IS NOT NULL THEN 0 ELSE 1 END,
-        nr.age_from NULLS LAST
+        CASE WHEN nr.gender = p_gender THEN 0 ELSE 1 END,
+        CASE
+            WHEN nr.age_from IS NOT NULL AND nr.age_to IS NOT NULL THEN 0
+            WHEN nr.age_from IS NOT NULL OR nr.age_to IS NOT NULL THEN 1
+            ELSE 2
+        END,
+        CASE
+            WHEN nr.age_from IS NOT NULL AND nr.age_to IS NOT NULL
+            THEN nr.age_to - nr.age_from
+            ELSE 32767
+        END,
+        nr.age_from DESC NULLS LAST
     LIMIT 1;
 END;
 $$;
@@ -145,14 +158,17 @@ BEGIN
 
     SELECT status INTO v_status
     FROM results
-    WHERE result_id = p_result_id;
+    WHERE result_id = p_result_id
+    FOR UPDATE;
 
-    IF v_status IS NULL THEN
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'Результат % не найден', p_result_id;
     END IF;
 
     IF v_status <> 'entered' THEN
-        RAISE EXCEPTION 'Можно верифицировать только результат в статусе entered (сейчас: %)', v_status;
+        RAISE EXCEPTION
+            'Можно верифицировать только результат в статусе entered (сейчас: %)',
+            v_status;
     END IF;
 
     UPDATE results
@@ -162,6 +178,9 @@ BEGIN
     WHERE result_id = p_result_id;
 END;
 $$;
+
+COMMENT ON PROCEDURE verify_result IS
+    'Верификация результата врачом';
 
 COMMENT ON PROCEDURE verify_result IS 'Верификация результата врачом';
 
